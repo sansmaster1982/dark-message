@@ -177,8 +177,14 @@ jobs:
             | grep "iPhone Distribution\|Apple Distribution" \
             | head -1 \
             | sed 's/.*"\(.*\)".*/\1/')
+          # Mask the certificate name before it reaches any log line or env listing.
+          if [ -n "$IDENTITY" ]; then
+            echo "::add-mask::$IDENTITY"
+            DEVELOPER_NAME="${IDENTITY#*: }"
+            echo "::add-mask::${DEVELOPER_NAME% (*}"
+          fi
           echo "SIGNING_IDENTITY=$IDENTITY" >> $GITHUB_ENV
-          echo "Signing identity: $IDENTITY"
+          echo "Signing identity detected"
 
       # ── 9. Archive ──
       - name: Archive
