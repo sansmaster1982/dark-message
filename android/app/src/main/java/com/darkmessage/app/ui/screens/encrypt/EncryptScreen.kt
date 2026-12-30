@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -28,7 +29,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
+import com.darkmessage.app.ui.components.PrimaryButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,6 +45,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -53,10 +59,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.darkmessage.app.R
+import com.darkmessage.app.Incoming
+import com.darkmessage.app.core.files.cleanupExportCache
+import com.darkmessage.app.core.files.shareFileIntent
 import com.darkmessage.app.data.model.EncryptionResult
 import com.darkmessage.app.ui.components.ChatSelector
 import java.io.File
@@ -64,11 +72,22 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EncryptScreen(
-    viewModel: EncryptViewModel = hiltViewModel()
+    viewModel: EncryptViewModel = hiltViewModel(),
+    incoming: Incoming? = null,
+    onIncomingConsumed: () -> Unit = {},
+    onDecryptFile: (Uri) -> Unit = {}
 ) {
     val chats by viewModel.chats.collectAsState()
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(incoming) {
+        if (incoming is Incoming.SharedFiles) {
+            viewModel.receiveSharedFiles(incoming.uris)
+            onIncomingConsumed()
+        }
+    }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -105,6 +124,31 @@ fun EncryptScreen(
                 selectedChat = uiState.selectedChat,
                 onChatSelected = { viewModel.selectChat(it) }
             )
+
+            if (uiState.sharedFiles.isNotEmpty()) {
+                Text(stringResource(R.string.shared_files_title, uiState.sharedFiles.size),
+                    style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.shared_files_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                for (file in uiState.sharedFiles) {
+                    val selected = file.uri == uiState.imageUri || file.uri == uiState.documentUri
+                    OutlinedButton(
+                        onClick = { viewModel.selectSharedFile(file) },
+                        enabled = !uiState.isEncrypting,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text((if (selected) "✓  " else "") + file.name,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                val currentFile = uiState.imageUri ?: uiState.documentUri
+                if (currentFile != null) {
+                    TextButton(onClick = { onDecryptFile(currentFile) }, enabled = !uiState.isEncrypting) {
+                        Text(stringResource(R.string.shared_open_encrypted))
+                    }
+                }
+            }
 
             // Input mode toggle
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,7 +249,7 @@ fun EncryptScreen(
             }
 
             // Encrypt button
-            Button(
+            PrimaryButton(
                 onClick = { viewModel.encrypt() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !uiState.isEncrypting && uiState.selectedChat != null
@@ -213,6 +257,7 @@ fun EncryptScreen(
                 if (uiState.isEncrypting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.size(8.dp))
@@ -299,7 +344,7 @@ fun EncryptScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
                                 }
                                 OutlinedButton(
-                                    onClick = { saveDarkmFileAndShare(context, bytes) }
+                                    onClick = { scope.launch { saveDarkmFileAndShare(context, bytes) } }
                                 ) {
                                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.size(4.dp))
@@ -340,27 +385,20 @@ private fun shareTextViaChooser(context: Context, text: String) {
     context.startActivity(chooserIntent)
 }
 
-private fun saveDarkmFileAndShare(context: Context, bytes: ByteArray) {
+private suspend fun saveDarkmFileAndShare(context: Context, bytes: ByteArray) {
     try {
-        val fileName = "message_${System.currentTimeMillis()}.darkm"
-        val file = File(context.cacheDir, fileName)
-        file.writeBytes(bytes)
-
-        val uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            file
-        )
-
-        val sendIntent = Intent().apply {
-            action = Intent.ACTION_SEND
-            putExtra(Intent.EXTRA_STREAM, uri)
-            type = "application/octet-stream"
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val file = withContext(Dispatchers.IO) {
+            cleanupExportCache(context)
+            val directory = File(context.cacheDir, "outgoing").apply { mkdirs() }
+            File(directory, "message_${java.util.UUID.randomUUID()}.darkm").also { it.writeBytes(bytes) }
         }
+
+        val sendIntent = shareFileIntent(context, file, "application/octet-stream")
         context.startActivity(
             Intent.createChooser(sendIntent, context.getString(R.string.encrypt_send_file_to))
         )
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Toast.makeText(context, context.getString(R.string.error, e.message ?: ""), Toast.LENGTH_LONG).show()
     }

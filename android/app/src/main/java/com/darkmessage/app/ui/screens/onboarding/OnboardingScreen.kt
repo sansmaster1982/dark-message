@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -22,7 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.Button
+import com.darkmessage.app.ui.components.PrimaryButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -121,11 +122,11 @@ fun OnboardingScreen(onFinished: () -> Unit) {
 
             // Button
             if (pagerState.currentPage == pages.lastIndex) {
-                Button(
+                PrimaryButton(
                     onClick = onFinished,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                 ) {
                     Text(
                         stringResource(R.string.onboarding_get_started),
@@ -133,7 +134,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     )
                 }
             } else {
-                Button(
+                PrimaryButton(
                     onClick = {
                         scope.launch {
                             pagerState.animateScrollToPage(pagerState.currentPage + 1)
@@ -141,7 +142,7 @@ fun OnboardingScreen(onFinished: () -> Unit) {
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                 ) {
                     Text(
                         stringResource(R.string.onboarding_next),

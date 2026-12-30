@@ -200,7 +200,7 @@
     <string name="qr_share_title">Передать чат по QR</string>
     <string name="qr_sender_name">Ваше имя (увидит контакт)</string>
     <string name="qr_sender_name_hint">Необязательно. Контакт сможет изменить.</string>
-    <string name="qr_show_warning">QR-код содержит зашифрованную пароль-фразу этого чата; PIN-код её открывает. Показывайте код и сообщайте PIN-код только своему контакту лично. Никогда не отправляйте QR-код картинкой.</string>
+    <string name="qr_show_warning">QR-код содержит зашифрованную пароль-фразу; PIN-код её открывает. Отправляй QR только своему контакту, а PIN сообщай другим каналом.</string>
     <string name="qr_show_button">Показать код</string>
     <string name="qr_show_again">Показать снова</string>
     <string name="qr_new_code">Новый код</string>
@@ -251,4 +251,22 @@
     <string name="qr_a11y_qr_image">QR-код с зашифрованным ключом чата</string>
     <string name="qr_howto_step">Или передайте пароль-фразу лично по QR-коду: откройте меню чата → «Показать QR-код». Контакт нажимает значок сканирования в «Чатах», сканирует код и вводит PIN-код, который вы ему сообщите.</string>
     <string name="chats_fingerprint">Ключ %1$s</string>
+
+    <!-- Device access, explicit sharing, and incoming files -->
+    <string name="app_lock_section">Доступ</string>
+    <string name="app_lock_setting">Блокировка Dark Message</string>
+    <string name="app_lock_hint">Отпечаток, лицо или PIN-код блокировки, уже настроенные на устройстве. Приложение блокируется при выходе. Пароль-фразы чатов не меняются.</string>
+    <string name="app_lock_locked">Разблокируй приложение, чтобы открыть чаты и полученные файлы.</string>
+    <string name="app_lock_unlock">Разблокировать</string>
+    <string name="app_lock_unavailable">Настрой блокировку экрана или биометрию в настройках Android и попробуй снова.</string>
+    <string name="app_lock_auth_title">Разблокировать Dark Message</string>
+    <string name="app_lock_auth_subtitle">Подтверди вход биометрией или кодом блокировки устройства</string>
+    <string name="shared_files_title">Получено файлов: %1$d</string>
+    <string name="shared_files_hint">Выбери файл и чат, затем зашифруй. Файлы обрабатываются по одному, до 32 МиБ каждый.</string>
+    <string name="shared_open_encrypted">Открыть этот файл для расшифровки</string>
+    <string name="shared_too_many">За один раз можно передать до %1$d файлов.</string>
+    <string name="shared_too_large">Файл больше 32 МиБ. Выбери файл поменьше — оригинал не изменён.</string>
+    <string name="qr_share_image">Отправить QR-код</string>
+    <string name="qr_share_image_hint">В картинке только зашифрованный QR-код. PIN сообщи другим каналом. Отправленная картинка не исчезает при закрытии этого экрана.</string>
+    <string name="qr_share_failed">Не удалось отправить QR-код. Попробуй ещё раз.</string>
 </resources>

@@ -52,6 +52,10 @@
 		<string>en</string>
 		<string>ru</string>
 	</array>
+	<key>UIAppFonts</key>
+	<array><string>Onest.ttf</string></array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Use Face ID to unlock Dark Message when you enable app lock in Settings.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Dark Message needs access to save decrypted photos to your gallery.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

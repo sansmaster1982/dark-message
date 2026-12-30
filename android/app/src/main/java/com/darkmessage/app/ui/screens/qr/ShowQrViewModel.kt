@@ -80,7 +80,8 @@ data class ShowQrUiState(
  * Sender side of the QR chat key exchange (spec 3.2).
  *
  * The encoded payload lives only in [session] - in memory, for at most 5 minutes, never
- * written anywhere and never logged. There is deliberately no copy / share / save action.
+ * never logged. The screen can explicitly export a QR-only PNG; the PIN is not exported.
+ * Hiding/expiring the on-screen session does not revoke an image already sent to another app.
  */
 @HiltViewModel
 class ShowQrViewModel @Inject constructor(

@@ -24,8 +24,13 @@ on:
 env:
   APP_NAME: DarkMessage
   BUNDLE_ID: com.darkmessage.ios
+  SHARE_BUNDLE_ID: com.darkmessage.ios.share
+  APP_GROUP: group.com.darkmessage.ios
   SCHEME: DarkMessage
   XCODEGEN_VERSION: "2.42.0"
+
+permissions:
+  contents: read
 
 # Every `run:` step below is a bare command written for the iOS project living at
 # the repo root, back when this workflow's own repo WAS the iOS project. In this
@@ -36,11 +41,8 @@ defaults:
     working-directory: ios
 
 jobs:
-  # Runs the XCTest suites on an iOS Simulator. A SEPARATE job on purpose: it does
-  # not gate the release build, so a broken test can never stop a build from
-  # reaching Apple, and the two run at the same time. Until this existed the 43
-  # iOS tests had never executed anywhere - there is no Swift compiler on the
-  # development machine, and the archive step does not build the test target.
+  # The containing app and its embedded Share Extension must pass simulator
+  # unit/UI tests before any signing or App Store Connect upload is attempted.
   test:
     runs-on: macos-latest
     timeout-minutes: 45
@@ -78,7 +80,19 @@ jobs:
       - name: Run tests
         run: |
           set -o pipefail
-          xcodebuild test             -project DarkMessage.xcodeproj             -scheme "$SCHEME"             -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}"             -resultBundlePath TestResults.xcresult             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES             | tee xcodebuild.log | tail -60
+          xcodebuild test \
+            -project DarkMessage.xcodeproj \
+            -scheme "$SCHEME" \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,name=${{ steps.sim.outputs.name }}" \
+            -derivedDataPath DerivedData \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES \
+            | tee xcodebuild.log | tail -60
+
+      - name: Verify the compiled Share Extension
+        run: |
+          test -f DerivedData/Build/Products/Debug-iphonesimulator/DarkMessage.app/PlugIns/DarkMessageShareExtension.appex/DarkMessageShareExtension
 
       - name: What failed
         if: failure()
@@ -93,6 +107,7 @@ jobs:
           xcrun xcresulttool get test-results summary --path TestResults.xcresult 2>/dev/null             || echo "no result bundle"
 
   build:
+    needs: test
     runs-on: macos-latest
     timeout-minutes: 60
 
@@ -129,24 +144,105 @@ jobs:
         run: |
           BUILD_NUMBER=$(date +%y%m%d%H%M)
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" DarkMessage/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" DarkMessageShareExtension/Info.plist
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> $GITHUB_ENV
           echo "Build number: $BUILD_NUMBER"
 
-      # ── 7. Install Apple certificate and provisioning profile ──
-      - name: Install signing credentials
+      # Validate both targets before importing a certificate. The new extension
+      # profile and a regenerated app profile must both contain the App Group.
+      # See ios/docs/RELEASE_SIGNING.md; no capability or secret is created here.
+      - name: Preflight app and Share Extension provisioning profiles
         env:
           BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
           BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+          SHARE_PROVISION_PROFILE_BASE64: ${{ secrets.SHARE_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          python3 - <<'PY'
+          import base64
+          import datetime
+          import os
+          from pathlib import Path
+          import plistlib
+          import shutil
+          import subprocess
+          import uuid
+
+          required = (
+              'BUILD_CERTIFICATE_BASE64', 'P12_PASSWORD',
+              'BUILD_PROVISION_PROFILE_BASE64', 'SHARE_PROVISION_PROFILE_BASE64',
+              'KEYCHAIN_PASSWORD', 'TEAM_ID',
+          )
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit('Missing release secrets: ' + ', '.join(missing)
+                               + '. Configure both App Group-enabled profiles; see ios/docs/RELEASE_SIGNING.md.')
+
+          temporary = Path(os.environ['RUNNER_TEMP'])
+          install = Path.home() / 'Library/MobileDevice/Provisioning Profiles'
+          install.mkdir(parents=True, exist_ok=True)
+          records = []
+          for role, secret, bundle, variable in (
+              ('app', 'BUILD_PROVISION_PROFILE_BASE64', os.environ['BUNDLE_ID'], 'DM_APP_PROFILE_UUID'),
+              ('share', 'SHARE_PROVISION_PROFILE_BASE64', os.environ['SHARE_BUNDLE_ID'], 'DM_SHARE_PROFILE_UUID'),
+          ):
+              path = temporary / f'darkmessage-{role}.mobileprovision'
+              try:
+                  path.write_bytes(base64.b64decode(''.join(os.environ[secret].split()), validate=True))
+                  path.chmod(0o600)
+                  decoded = subprocess.run(['security', 'cms', '-D', '-i', str(path)],
+                                           capture_output=True, check=True)
+                  profile = plistlib.loads(decoded.stdout)
+              except Exception:
+                  raise SystemExit(f'Cannot decode the {role} provisioning profile. Replace {secret}.')
+              entitlements = profile.get('Entitlements', {})
+              identifier = entitlements.get('application-identifier', '')
+              if identifier.partition('.')[2] != bundle or '*' in identifier:
+                  raise SystemExit(f'The {role} profile does not match the explicit bundle ID in project.yml.')
+              if os.environ['TEAM_ID'] not in profile.get('TeamIdentifier', []):
+                  raise SystemExit(f'The {role} profile belongs to a different development team.')
+              if os.environ['APP_GROUP'] not in entitlements.get('com.apple.security.application-groups', []):
+                  raise SystemExit(f'The {role} profile lacks the required App Group. Regenerate it after enabling App Groups on both App IDs.')
+              expiration = profile.get('ExpirationDate')
+              if not isinstance(expiration, datetime.datetime) or expiration.replace(tzinfo=datetime.timezone.utc) <= datetime.datetime.now(datetime.timezone.utc):
+                  raise SystemExit(f'The {role} provisioning profile is expired or has no expiry date.')
+              if entitlements.get('get-task-allow') or profile.get('ProvisionedDevices') or profile.get('ProvisionsAllDevices'):
+                  raise SystemExit(f'The {role} profile is not an App Store distribution profile.')
+              try:
+                  profile_uuid = str(uuid.UUID(profile['UUID'])).upper()
+              except Exception:
+                  raise SystemExit(f'The {role} provisioning profile has no valid UUID.')
+              certificates = set(profile.get('DeveloperCertificates', []))
+              if not certificates:
+                  raise SystemExit(f'The {role} profile has no distribution certificate.')
+              records.append((path, variable, profile_uuid, certificates))
+
+          if not records[0][3].intersection(records[1][3]):
+              raise SystemExit('App and Share Extension profiles must support the same distribution certificate.')
+          # Install only after both profiles pass validation. UUIDs are masked,
+          # not printed as diagnostic information or exposed as artifacts.
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              for path, variable, profile_uuid, _ in records:
+                  print(f'::add-mask::{profile_uuid}')
+                  shutil.copy2(path, install / f'{profile_uuid}.mobileprovision')
+                  output.write(f'{variable}={profile_uuid}\n')
+          print('Both distribution profiles match their targets and contain the shared App Group.')
+          PY
+
+      # ── 7. Install the existing Apple distribution certificate ──
+      - name: Install signing credentials
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
           KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
         run: |
-          # Decode certificate and profile
+          # Profiles were validated and installed by the preceding step.
           CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
-          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
           KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
 
-          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
-          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o $PP_PATH
+          printf '%s' "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
 
           # Create temporary keychain
           security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
@@ -160,16 +256,6 @@ jobs:
             $KEYCHAIN_PATH
           security list-keychain -d user -s $KEYCHAIN_PATH
 
-          # Install provisioning profile
-          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
-          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles/
-
-          # Extract profile UUID for ExportOptions
-          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" /dev/stdin \
-            <<< $(security cms -D -i $PP_PATH))
-          echo "PROFILE_UUID=$PROFILE_UUID" >> $GITHUB_ENV
-          echo "Profile UUID: $PROFILE_UUID"
-
       # ── 8. Detect signing identity ──
       - name: Detect signing identity
         run: |
@@ -182,12 +268,17 @@ jobs:
             echo "::add-mask::$IDENTITY"
             DEVELOPER_NAME="${IDENTITY#*: }"
             echo "::add-mask::${DEVELOPER_NAME% (*}"
+          else
+            echo "No Apple distribution signing identity was imported." >&2
+            exit 1
           fi
           echo "SIGNING_IDENTITY=$IDENTITY" >> $GITHUB_ENV
           echo "Signing identity detected"
 
       # ── 9. Archive ──
       - name: Archive
+        env:
+          TEAM_ID: ${{ secrets.TEAM_ID }}
         run: |
           xcodebuild archive \
             -project ${{ env.APP_NAME }}.xcodeproj \
@@ -195,12 +286,32 @@ jobs:
             -sdk iphoneos \
             -configuration Release \
             -archivePath $RUNNER_TEMP/${{ env.APP_NAME }}.xcarchive \
-            CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="${{ env.SIGNING_IDENTITY }}" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ env.PROFILE_UUID }}" \
-            PRODUCT_BUNDLE_IDENTIFIER=${{ env.BUNDLE_ID }} \
-            -allowProvisioningUpdates \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            DM_APP_PROFILE_UUID="$DM_APP_PROFILE_UUID" \
+            DM_SHARE_PROFILE_UUID="$DM_SHARE_PROFILE_UUID" \
             COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Check archived app and Share Extension identities and versions
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import plistlib
+
+          app = Path(os.environ['RUNNER_TEMP']) / 'DarkMessage.xcarchive/Products/Applications/DarkMessage.app'
+          extension = app / 'PlugIns/DarkMessageShareExtension.appex'
+          with (app / 'Info.plist').open('rb') as source:
+              app_info = plistlib.load(source)
+          with (extension / 'Info.plist').open('rb') as source:
+              share_info = plistlib.load(source)
+          if app_info.get('CFBundleIdentifier') != os.environ['BUNDLE_ID'] or share_info.get('CFBundleIdentifier') != os.environ['SHARE_BUNDLE_ID']:
+              raise SystemExit('Archive bundle IDs do not match the two provisioned targets.')
+          for key in ('CFBundleVersion', 'CFBundleShortVersionString'):
+              if not app_info.get(key) or app_info.get(key) != share_info.get(key):
+                  raise SystemExit(f'App and Share Extension must have identical {key}.')
+          print('Archive contains the expected app and Share Extension with matching versions.')
+          PY
 
       # ── 10. Create ExportOptions.plist ──
       - name: Create ExportOptions.plist
@@ -223,7 +334,9 @@ jobs:
               <key>provisioningProfiles</key>
               <dict>
                   <key>${{ env.BUNDLE_ID }}</key>
-                  <string>${{ env.PROFILE_UUID }}</string>
+                  <string>${{ env.DM_APP_PROFILE_UUID }}</string>
+                  <key>${{ env.SHARE_BUNDLE_ID }}</key>
+                  <string>${{ env.DM_SHARE_PROFILE_UUID }}</string>
               </dict>
               <key>uploadSymbols</key>
               <true/>
@@ -265,4 +378,18 @@ jobs:
       - name: Cleanup
         if: always()
         run: |
-          security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
+          security delete-keychain "$RUNNER_TEMP/app-signing.keychain-db" || true
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import uuid
+
+          temporary = Path(os.environ['RUNNER_TEMP'])
+          for name in ('build_certificate.p12', 'darkmessage-app.mobileprovision', 'darkmessage-share.mobileprovision', 'ExportOptions.plist'):
+              (temporary / name).unlink(missing_ok=True)
+          for variable in ('DM_APP_PROFILE_UUID', 'DM_SHARE_PROFILE_UUID'):
+              value = os.environ.get(variable)
+              if value:
+                  profile_uuid = str(uuid.UUID(value)).upper()
+                  (Path.home() / 'Library/MobileDevice/Provisioning Profiles' / f'{profile_uuid}.mobileprovision').unlink(missing_ok=True)
+          PY

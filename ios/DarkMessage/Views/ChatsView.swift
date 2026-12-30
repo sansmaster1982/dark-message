@@ -37,7 +37,7 @@ struct ChatsView: View {
     @State private var qrToast: String?
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 AppTheme.background.ignoresSafeArea()
 
@@ -67,6 +67,7 @@ struct ChatsView: View {
                     } label: {
                         Image(systemName: "plus")
                     }
+                    .accessibilityLabel(L("chats_new_chat"))
                 }
             }
             .sheet(isPresented: $showAddSheet) {
@@ -169,24 +170,37 @@ struct ChatsView: View {
     // MARK: - Subviews
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 60))
-                .foregroundColor(AppTheme.onSurfaceVariant.opacity(0.4))
-            Text(L("chats_empty_title"))
-                .font(.title3.bold())
-                .foregroundColor(AppTheme.onSurfaceVariant)
-            Text(L("chats_empty_subtitle"))
-                .font(.subheadline)
-                .foregroundColor(AppTheme.onSurfaceVariant.opacity(0.7))
-            Button {
-                qrRoute = .scan
-            } label: {
-                Label(L("qr_scan"), systemImage: "qrcode.viewfinder")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Image(systemName: "bubble.left.and.bubble.right")
+                    .font(.largeTitle)
+                    .foregroundStyle(AppTheme.primary)
+                    .accessibilityHidden(true)
+                Text(L("chats_empty_title"))
+                    .font(AppTheme.titleFont)
+                    .foregroundStyle(AppTheme.onSurface)
+                Text(L("chats_empty_subtitle"))
+                    .font(.body)
+                    .foregroundStyle(AppTheme.onSurfaceVariant)
+                Button {
+                    resetForm()
+                    showAddSheet = true
+                } label: {
+                    Label(L("chats_new_chat"), systemImage: "plus")
+                }
+                .buttonStyle(DarkMessageButtonStyle())
+                Button {
+                    qrRoute = .scan
+                } label: {
+                    Label(L("qr_scan"), systemImage: "qrcode.viewfinder")
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(AppTheme.primary)
             }
-            .buttonStyle(.bordered)
-            .tint(AppTheme.primary)
-            .padding(.top, 8)
+            .padding(24)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -195,6 +209,7 @@ struct ChatsView: View {
             ForEach(chatStore.chats) { chat in
                 HStack(spacing: 12) {
                     AvatarView(name: chat.name, hue: chat.colorHue)
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(chat.name)
                             .font(.headline)
@@ -216,7 +231,17 @@ struct ChatsView: View {
                         }
                     }
                     Spacer()
+                    Button {
+                        qrRoute = .show(chat)
+                    } label: {
+                        Image(systemName: "qrcode")
+                            .font(.title3)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(L("qr_show") + ": " + chat.name)
                 }
+                .padding(.vertical, 8)
                 .contentShape(Rectangle())
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
@@ -260,10 +285,11 @@ struct ChatsView: View {
                         Label(L("chats_delete"), systemImage: "trash")
                     }
                 }
-                .listRowBackground(AppTheme.surfaceVariant)
+                .listRowBackground(AppTheme.surface)
             }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
     }
 
     @ViewBuilder
@@ -359,7 +385,7 @@ struct ChatsView: View {
         buttonTitle: String,
         onSave: @escaping () -> Void
     ) -> some View {
-        NavigationView {
+        NavigationStack {
             Form {
                 Section {
                     TextField(L("chats_contact_name"), text: $chatName)

@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import com.darkmessage.app.security.LocalAppLocked
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -343,7 +344,7 @@ private fun ChatListItem(
 
             Box {
                 DropdownMenu(
-                    expanded = showMenu,
+                    expanded = showMenu && !LocalAppLocked.current,
                     onDismissRequest = { showMenu = false }
                 ) {
                     DropdownMenuItem(
@@ -391,7 +392,7 @@ private fun AddChatDialog(
     var passphrase by remember { mutableStateOf("") }
     var showPassphrase by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    if (!LocalAppLocked.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chats_new_chat)) },
         text = {
@@ -459,7 +460,7 @@ private fun EditChatDialog(
     var passphrase by remember { mutableStateOf(currentPassphrase) }
     var showPassphrase by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    if (!LocalAppLocked.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chats_edit_chat)) },
         text = {
@@ -522,7 +523,7 @@ private fun DeleteChatDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    AlertDialog(
+    if (!LocalAppLocked.current) AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.chats_delete_chat)) },
         text = {

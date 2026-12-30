@@ -1,5 +1,6 @@
 package com.darkmessage.app.ui.navigation
 
+import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
@@ -25,7 +26,12 @@ const val OPEN_ADD_CHAT_KEY = "open_add_chat"
 fun DarkMessageNavHost(
     navController: NavHostController,
     incoming: Incoming? = null,
-    onIncomingConsumed: () -> Unit = {}
+    onIncomingConsumed: () -> Unit = {},
+    onDecryptFile: (Uri) -> Unit = {},
+    lockEnabled: Boolean = false,
+    lockBusy: Boolean = false,
+    lockError: String? = null,
+    onLockEnabledChange: (Boolean) -> Unit = {}
 ) {
     NavHost(
         navController = navController,
@@ -38,7 +44,8 @@ fun DarkMessageNavHost(
             )
         }
         composable(Screen.Encrypt.route) {
-            EncryptScreen()
+            EncryptScreen(incoming = incoming, onIncomingConsumed = onIncomingConsumed,
+                onDecryptFile = onDecryptFile)
         }
         composable(Screen.Decrypt.route) {
             DecryptScreen(
@@ -47,7 +54,8 @@ fun DarkMessageNavHost(
             )
         }
         composable(Screen.Settings.route) {
-            SettingsScreen()
+            SettingsScreen(lockEnabled = lockEnabled, lockBusy = lockBusy,
+                lockError = lockError, onLockEnabledChange = onLockEnabledChange)
         }
 
         // Full screen QR flows: they are not tabs, and MainActivity hides the bottom bar while
@@ -87,7 +95,11 @@ fun DarkMessageNavHost(
     LaunchedEffect(incoming) {
         if (incoming == null) return@LaunchedEffect
         val current = navController.currentDestination ?: return@LaunchedEffect
-        val target = if (incoming is Incoming.ChatQr) Screen.ScanQr.route else Screen.Decrypt.route
+        val target = when (incoming) {
+            is Incoming.ChatQr -> Screen.ScanQr.route
+            is Incoming.SharedFiles -> Screen.Encrypt.route
+            else -> Screen.Decrypt.route
+        }
         if (current.route != target) {
             navController.navigate(target) {
                 popUpTo(navController.graph.startDestinationId) {

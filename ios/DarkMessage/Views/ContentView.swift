@@ -4,6 +4,9 @@ struct ContentView: View {
 
     @EnvironmentObject var chatStore: ChatStore
     @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject private var incomingFiles: IncomingFilesStore
+    @Environment(\.scenePhase) private var scenePhase
+    @Binding var pendingURLs: [URL]
 
     // SceneStorage (not State) so the selected tab survives the full view-tree
     // rebuild DarkMessageApp performs via .id(settings.language) when the user
@@ -12,6 +15,8 @@ struct ContentView: View {
     @State private var showOnboarding = false
     @State private var showTutorial = false
     @State private var pendingFileURL: URL?
+    @State private var pendingEncryptFileURL: URL?
+    @State private var showIncomingFiles = false
     /// Payload of an incoming "darkmessage://" deep link, handed to ChatsView,
     /// which asks for the PIN and for confirmation. Nothing is ever saved here.
     @State private var pendingQR: ParsedQR?
@@ -29,7 +34,7 @@ struct ContentView: View {
                     }
                     .tag(0)
 
-                EncryptView()
+                EncryptView(pendingFileURL: $pendingEncryptFileURL)
                     .tabItem {
                         Label(
                             L("nav_encrypt"),
@@ -57,6 +62,18 @@ struct ContentView: View {
                     .tag(3)
             }
             .tint(AppTheme.primary)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !incomingFiles.files.isEmpty {
+                    Button {
+                        showIncomingFiles = true
+                    } label: {
+                        Label(String(format: L("incoming_banner"), incomingFiles.files.count), systemImage: "tray.and.arrow.down")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .background(AppTheme.surface)
+                }
+            }
 
             if showTutorial {
                 TutorialOverlay(
@@ -70,6 +87,9 @@ struct ContentView: View {
             if !settings.onboardingCompleted {
                 showOnboarding = true
             }
+            incomingFiles.reload()
+            handlePendingURLs()
+            presentIncomingFiles()
         }
         .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
@@ -82,6 +102,25 @@ struct ContentView: View {
                 }
             }
         }
+        .sheet(isPresented: $showIncomingFiles) {
+            IncomingFilesView { entry, decrypt in
+                selectIncoming(entry, decrypt: decrypt)
+            }
+            .environmentObject(incomingFiles)
+        }
+        .onChange(of: pendingURLs) { _, _ in handlePendingURLs() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                incomingFiles.reload()
+                presentIncomingFiles()
+            }
+        }
+        .onChange(of: incomingFiles.files.map(\.id)) { old, new in
+            if !Set(new).subtracting(Set(old)).isEmpty { presentIncomingFiles() }
+        }
+        .onChange(of: showOnboarding) { _, shown in
+            if !shown { presentIncomingFiles() }
+        }
         .alert(
             qrAlertMessage ?? "",
             isPresented: Binding(
@@ -93,21 +132,46 @@ struct ContentView: View {
                 qrAlertMessage = nil
             }
         }
-        .onOpenURL { url in
-            // Raw-string prefix match on purpose: the QR payload is a path
-            // segment, so URLComponents/percent-decoding would corrupt it.
-            // A "darkmessage:" URL must never reach the file handler.
-            if url.absoluteString.lowercased().hasPrefix(QRChatCodec.urlScheme + ":") {
-                handleIncomingQR(url.absoluteString)
-            } else {
-                handleIncomingFile(url)
-            }
+    }
+
+    private func handlePendingURLs() {
+        let urls = pendingURLs
+        pendingURLs.removeAll()
+        for url in urls where url.absoluteString.lowercased().hasPrefix(QRChatCodec.urlScheme + ":") {
+            handleIncomingQR(url.absoluteString)
         }
     }
 
-    private func handleIncomingFile(_ url: URL) {
-        pendingFileURL = url
-        selectedTab = 2  // Switch to Decrypt tab
+    private func presentIncomingFiles() {
+        guard !showOnboarding, !showTutorial, pendingQR == nil else { return }
+        if incomingFiles.files.count == 1, let entry = incomingFiles.files.first,
+           entry.item.openForDecryption {
+            // Preserve existing Files > Open in Dark Message behavior.
+            selectIncoming(entry, decrypt: true)
+        } else if !incomingFiles.files.isEmpty {
+            showIncomingFiles = true
+        }
+    }
+
+    private func selectIncoming(_ entry: IncomingFilesStore.Entry, decrypt: Bool) {
+        guard decrypt || entry.item.byteCount <= SharedImportInbox.maximumPlaintextBytes else {
+            incomingFiles.errorMessage = L("incoming_plaintext_too_large")
+            showIncomingFiles = true
+            return
+        }
+        do {
+            let url = try incomingFiles.take(entry)
+            showIncomingFiles = false
+            if decrypt {
+                pendingFileURL = url
+                selectedTab = 2
+            } else {
+                pendingEncryptFileURL = url
+                selectedTab = 1
+            }
+        } catch {
+            incomingFiles.errorMessage = L("incoming_import_failed")
+        }
     }
 
     private func handleIncomingQR(_ text: String) {

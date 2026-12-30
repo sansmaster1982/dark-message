@@ -9,6 +9,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.darkmessage.app.security.LocalAppLocked
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +30,7 @@ fun ChatSelector(
     var expanded by remember { mutableStateOf(false) }
 
     ExposedDropdownMenuBox(
-        expanded = expanded,
+        expanded = expanded && !LocalAppLocked.current,
         onExpandedChange = { expanded = it },
         modifier = modifier
     ) {
@@ -45,7 +46,7 @@ fun ChatSelector(
         )
 
         ExposedDropdownMenu(
-            expanded = expanded,
+            expanded = expanded && !LocalAppLocked.current,
             onDismissRequest = { expanded = false }
         ) {
             chats.forEach { chat ->

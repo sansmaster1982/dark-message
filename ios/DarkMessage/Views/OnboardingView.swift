@@ -5,6 +5,7 @@ struct OnboardingView: View {
     let onComplete: () -> Void
 
     @State private var currentPage = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let pages: [(icon: String, titleKey: String, descKey: String)] = [
         ("lock.shield", "onboarding_welcome_title", "onboarding_welcome_desc"),
@@ -41,7 +42,7 @@ struct OnboardingView: View {
 
                 // Title
                 Text(L(pages[currentPage].titleKey))
-                    .font(.title.bold())
+                    .font(AppTheme.titleFont)
                     .foregroundColor(AppTheme.onSurface)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
@@ -69,7 +70,7 @@ struct OnboardingView: View {
                 // Button
                 Button {
                     if currentPage < pages.count - 1 {
-                        withAnimation {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                             currentPage += 1
                         }
                     } else {

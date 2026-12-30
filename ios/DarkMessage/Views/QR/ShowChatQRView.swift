@@ -65,6 +65,8 @@ struct ShowChatQRView: View {
     @State private var errorMessage: String?
     @State private var showNoPassphraseAlert: Bool = false
     @State private var didLoadSenderName: Bool = false
+    @State private var qrShare: SharePayload?
+    @State private var showShareConfirmation = false
 
     // Spec section 0: QR 60 s, PIN 20 s, whole session 300 s.
     private let codeVisibleSeconds: Int = 60
@@ -78,7 +80,7 @@ struct ShowChatQRView: View {
     // MARK: - Body
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ZStack {
                 AppTheme.background.ignoresSafeArea()
 
@@ -125,6 +127,15 @@ struct ShowChatQRView: View {
                     finish()
                 }
             }
+        }
+        .sheet(item: $qrShare) { payload in
+            ActivityView(items: payload.items)
+        }
+        .confirmationDialog(L("qr_share_image_title"), isPresented: $showShareConfirmation, titleVisibility: .visible) {
+            Button(L("qr_share_image")) { shareQRCode() }
+            Button(L("cancel"), role: .cancel) {}
+        } message: {
+            Text(L("qr_share_image_warning"))
         }
         .onAppear {
             if !didLoadSenderName {
@@ -222,6 +233,7 @@ struct ShowChatQRView: View {
 
     private var codePanel: some View {
         VStack(spacing: 16) {
+            if let error = errorMessage { errorCard(error) }
             // QRCodeView draws its own white card (black-on-white regardless of
             // theme). The card must be big enough that the MODULES alone are at
             // least 260 pt (spec §1.3): 260 + 2 x 16 pt of white card padding
@@ -245,6 +257,14 @@ struct ShowChatQRView: View {
                 .foregroundColor(AppTheme.onSurfaceVariant)
 
             countdownText(String(format: L("qr_hides_in"), secondsLeft))
+
+            Button {
+                showShareConfirmation = true
+            } label: {
+                Label(L("qr_share_image"), systemImage: "square.and.arrow.up")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("qr_share_image")
 
             Button {
                 presentPin()
@@ -537,6 +557,18 @@ struct ShowChatQRView: View {
         } else {
             secondsLeft = 0
             hideSensitive(reason: .plain)
+        }
+    }
+
+    private func shareQRCode() {
+        guard canShowAgain, !payloadText.isEmpty else { return }
+        do {
+            let url = try QRImageExport.writePNG(text: payloadText)
+            // Only the PIN-encrypted QR payload is exported; the PIN never
+            // appears in the image, filename or accompanying share text.
+            qrShare = SharePayload(items: [url])
+        } catch {
+            errorMessage = L("qr_share_failed")
         }
     }
 

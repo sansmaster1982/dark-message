@@ -19,6 +19,14 @@ import com.darkmessage.app.data.model.EncryptionResult
 import com.darkmessage.app.data.repository.ChatRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import com.darkmessage.app.core.files.MAX_SHARED_FILE_COUNT
+import com.darkmessage.app.core.files.SharedFileTooLargeException
+import com.darkmessage.app.core.files.readLimitedBytes
+import com.darkmessage.app.core.files.sharedFileName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +37,8 @@ import javax.inject.Inject
 
 enum class InputMode { TEXT, IMAGE, DOCUMENT }
 
+data class SharedAttachment(val uri: Uri, val name: String, val mimeType: String?)
+
 data class EncryptUiState(
     val selectedChat: Chat? = null,
     val inputMode: InputMode = InputMode.TEXT,
@@ -38,7 +48,8 @@ data class EncryptUiState(
     val documentName: String? = null,
     val isEncrypting: Boolean = false,
     val result: EncryptionResult? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val sharedFiles: List<SharedAttachment> = emptyList()
 )
 
 @HiltViewModel
@@ -53,6 +64,42 @@ class EncryptViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(EncryptUiState())
     val uiState: StateFlow<EncryptUiState> = _uiState.asStateFlow()
+
+    private var encryptionJob: Job? = null
+    private var importJob: Job? = null
+
+    fun receiveSharedFiles(uris: List<Uri>) {
+        encryptionJob?.cancel()
+        importJob?.cancel()
+        if (uris.size > MAX_SHARED_FILE_COUNT) {
+            _uiState.value = EncryptUiState(selectedChat = _uiState.value.selectedChat,
+                errorMessage = context.getString(R.string.shared_too_many, MAX_SHARED_FILE_COUNT))
+            return
+        }
+        importJob = viewModelScope.launch {
+            val files = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    SharedAttachment(uri, sharedFileName(context, uri),
+                        runCatching { context.contentResolver.getType(uri) }.getOrNull())
+                }
+            }
+            _uiState.value = EncryptUiState(selectedChat = _uiState.value.selectedChat,
+                sharedFiles = files)
+            files.firstOrNull()?.let { selectSharedFile(it) }
+        }
+    }
+
+    fun selectSharedFile(file: SharedAttachment) {
+        encryptionJob?.cancel()
+        val isImage = file.mimeType?.startsWith("image/") == true
+        _uiState.value = _uiState.value.copy(
+            inputMode = if (isImage) InputMode.IMAGE else InputMode.DOCUMENT,
+            imageUri = if (isImage) file.uri else null,
+            documentUri = if (isImage) null else file.uri,
+            documentName = file.name,
+            result = null, errorMessage = null, isEncrypting = false
+        )
+    }
 
     fun selectChat(chat: Chat) {
         _uiState.value = _uiState.value.copy(selectedChat = chat)
@@ -80,13 +127,17 @@ class EncryptViewModel @Inject constructor(
     }
 
     fun clearInput() {
+        encryptionJob?.cancel()
+        importJob?.cancel()
         _uiState.value = _uiState.value.copy(
             textInput = "",
             imageUri = null,
             documentUri = null,
             documentName = null,
             result = null,
-            errorMessage = null
+            errorMessage = null,
+            sharedFiles = emptyList(),
+            isEncrypting = false
         )
     }
 
@@ -137,7 +188,8 @@ class EncryptViewModel @Inject constructor(
         val state = _uiState.value
         val chat = state.selectedChat ?: return
 
-        viewModelScope.launch {
+        encryptionJob?.cancel()
+        encryptionJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isEncrypting = true, result = null, errorMessage = null)
 
             try {
@@ -177,7 +229,9 @@ class EncryptViewModel @Inject constructor(
                             )
                             return@launch
                         }
-                        val imageBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        val imageBytes = withContext(Dispatchers.IO) {
+                            context.contentResolver.openInputStream(uri)?.use { it.readLimitedBytes() }
+                        }
                         if (imageBytes == null) {
                             _uiState.value = _uiState.value.copy(
                                 isEncrypting = false,
@@ -197,7 +251,9 @@ class EncryptViewModel @Inject constructor(
                             )
                             return@launch
                         }
-                        val docBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        val docBytes = withContext(Dispatchers.IO) {
+                            context.contentResolver.openInputStream(uri)?.use { it.readLimitedBytes() }
+                        }
                         if (docBytes == null) {
                             _uiState.value = _uiState.value.copy(
                                 isEncrypting = false,
@@ -258,6 +314,11 @@ class EncryptViewModel @Inject constructor(
 
                 chatRepository.updateLastActivity(chat.id)
 
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SharedFileTooLargeException) {
+                _uiState.value = _uiState.value.copy(isEncrypting = false,
+                    errorMessage = context.getString(R.string.shared_too_large))
             } catch (e: Exception) {
                 _uiState.value = _uiState.value.copy(
                     isEncrypting = false,

@@ -1,7 +1,15 @@
 package com.darkmessage.app
 
 import android.net.Uri
+import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.darkmessage.app.core.files.isDarkMessageFile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +24,8 @@ import javax.inject.Inject
 sealed interface Incoming {
     data class File(val uri: Uri) : Incoming
     data class Text(val text: String) : Incoming
+    /** Original files selected in Gallery / Files. Encrypt them one at a time. */
+    data class SharedFiles(val uris: List<Uri>) : Incoming
 
     /**
      * A "darkmessage://chat/1/BODY" deep link. [text] is the RAW url string exactly as it was
@@ -35,15 +45,24 @@ sealed interface Incoming {
  * onNewIntent() replaces the previous one.
  */
 @HiltViewModel
-class MainViewModel @Inject constructor() : ViewModel() {
+class MainViewModel @Inject constructor(@ApplicationContext private val context: Context) : ViewModel() {
+    private var classificationJob: Job? = null
 
     private val _incoming = MutableStateFlow<Incoming?>(null)
     val incoming: StateFlow<Incoming?> = _incoming.asStateFlow()
 
     /** Stores a new pending item; a null argument is ignored so a plain launch never clears it. */
     fun offer(item: Incoming?) {
-        if (item != null) {
-            _incoming.value = item
+        if (item == null) return
+        classificationJob?.cancel()
+        _incoming.value = null
+        classificationJob = viewModelScope.launch {
+            val resolved = if (item is Incoming.SharedFiles && item.uris.size == 1) {
+                val uri = item.uris.single()
+                val encrypted = withContext(Dispatchers.IO) { isDarkMessageFile(context, uri) }
+                if (encrypted) Incoming.File(uri) else item
+            } else item
+            _incoming.value = resolved
         }
     }
 
