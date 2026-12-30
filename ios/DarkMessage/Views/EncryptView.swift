@@ -16,6 +16,11 @@ enum EncryptInputMode: String, CaseIterable {
 struct EncryptView: View {
 
     @EnvironmentObject var chatStore: ChatStore
+    @EnvironmentObject private var incomingFiles: IncomingFilesStore
+    @EnvironmentObject private var appLock: AppLockStore
+    @State private var activeOperationID = UUID()
+    @Binding var pendingFileURL: URL?
+    @State private var ownedImportURL: URL?
     @FocusState private var isTextFocused: Bool
 
     @State private var selectedChat: Chat?
@@ -38,11 +43,12 @@ struct EncryptView: View {
     private let cryptoEngine = CryptoEngine()
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     // Chat selector
                     ChatSelector(chats: chatStore.chats, selectedChat: $selectedChat)
+                        .disabled(isEncrypting)
 
                     // Input mode picker
                     Picker("", selection: $inputMode) {
@@ -53,7 +59,7 @@ struct EncryptView: View {
                     .pickerStyle(.segmented)
 
                     // Input area
-                    inputArea
+                    inputArea.disabled(isEncrypting)
 
                     // Encrypt button
                     if !isEncrypting {
@@ -118,6 +124,14 @@ struct EncryptView: View {
             .onTapGesture {
                 isTextFocused = false
             }
+            .onAppear { acceptPendingFile() }
+            .onDisappear {
+                if appLock.isEnabled && !appLock.isUnlocked {
+                    activeOperationID = UUID()
+                    isEncrypting = false
+                }
+            }
+            .onChange(of: pendingFileURL) { _, _ in acceptPendingFile() }
             .onChange(of: selectedPhotoItem) { newItem in
                 loadPhoto(newItem)
             }
@@ -130,7 +144,7 @@ struct EncryptView: View {
         }
         // Share sheet is driven by `.sheet(item:)` so the payload is handed into the
         // content closure at presentation time (fixes the empty first-tap share sheet).
-        // Attached to the NavigationView, not the ScrollView, so it lives on a
+        // Attached to the NavigationStack, not the ScrollView, so it lives on a
         // different view node than the DocumentPicker sheet above.
         .sheet(item: $shareSheet) { payload in
             ActivityView(items: payload.items)
@@ -306,28 +320,35 @@ struct EncryptView: View {
         encryptedFileURL = nil
         isEncrypting = true
 
+        let operationID = UUID()
+        activeOperationID = operationID
+        let operationImportURL = ownedImportURL
+        let operationMode = inputMode
+        let operationText = messageText
+        let operationImage = selectedImageData
+        let operationDocumentURL = documentURL
         Task {
             do {
                 let payload: Data
                 let contentType: ContentType
 
-                switch inputMode {
+                switch operationMode {
                 case .text:
-                    guard let textData = messageText.data(using: .utf8) else {
+                    guard let textData = operationText.data(using: .utf8) else {
                         throw CryptoError.encryptionFailed(L("encrypt_error_empty_text"))
                     }
                     contentType = .text
                     payload = try await cryptoEngine.encrypt(data: textData, contentType: contentType, passphrase: passphrase)
 
                 case .photo:
-                    guard let imageData = selectedImageData else {
+                    guard let imageData = operationImage else {
                         throw CryptoError.encryptionFailed(L("encrypt_error_no_image"))
                     }
                     contentType = .image
                     payload = try await cryptoEngine.encrypt(data: imageData, contentType: contentType, passphrase: passphrase)
 
                 case .document:
-                    guard let url = documentURL else {
+                    guard let url = operationDocumentURL else {
                         throw CryptoError.encryptionFailed(L("encrypt_error_no_document"))
                     }
                     let docData = try Data(contentsOf: url)
@@ -350,12 +371,15 @@ struct EncryptView: View {
                 // Always save as .darkm file: required for images/documents, offered as
                 // an alternative for text. The file name is built from a sanitized chat
                 // name (a "/" or ":" in the raw name made the write fail silently).
+                guard await MainActor.run(body: { activeOperationID == operationID }) else { return }
                 let fileURL = Self.tempFileURL(forChatName: chat.name)
+                    .deletingPathExtension().appendingPathExtension(operationID.uuidString + ".darkm")
                 // Drop any stale file from a previous run before writing the new one.
                 try? FileManager.default.removeItem(at: fileURL)
                 try payload.write(to: fileURL, options: .atomic)
 
                 await MainActor.run {
+                    guard activeOperationID == operationID else { return }
                     chatStore.updateLastActivity(chatId: chat.id)
 
                     if contentType == .text && payload.count < 50_000 {
@@ -364,10 +388,18 @@ struct EncryptView: View {
 
                     encryptedFileURL = fileURL
 
+                    if operationImportURL != nil {
+                        incomingFiles.complete(operationImportURL)
+                        SharedImportInbox.discardSelected(operationImportURL)
+                        ownedImportURL = nil
+                        documentURL = nil
+                        documentName = nil
+                    }
                     isEncrypting = false
                 }
             } catch {
                 await MainActor.run {
+                    guard activeOperationID == operationID else { return }
                     errorMessage = error.localizedDescription
                     isEncrypting = false
                 }
@@ -393,7 +425,30 @@ struct EncryptView: View {
             .appendingPathExtension("darkm")
     }
 
+    private func acceptPendingFile() {
+        guard let url = pendingFileURL else { return }
+        pendingFileURL = nil
+        activeOperationID = UUID()
+        isEncrypting = false
+        incomingFiles.returnSelection(ownedImportURL)
+        ownedImportURL = url
+        // Keep original bytes and file name. Images received via the system
+        // share sheet are documents too; selecting a chat never auto-encrypts.
+        inputMode = .document
+        documentURL = url
+        documentName = url.lastPathComponent
+        errorMessage = nil
+        encryptedBase64 = nil
+        encryptedFileURL = nil
+        isTextFocused = false
+    }
+
     private func clearResult() {
+        activeOperationID = UUID()
+        isEncrypting = false
+        incomingFiles.returnSelection(ownedImportURL)
+        SharedImportInbox.discardSelected(ownedImportURL)
+        ownedImportURL = nil
         encryptedBase64 = nil
         encryptedFileURL = nil
         errorMessage = nil

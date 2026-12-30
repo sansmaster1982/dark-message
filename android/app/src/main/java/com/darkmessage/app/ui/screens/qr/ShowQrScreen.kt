@@ -4,6 +4,16 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.darkmessage.app.core.files.writeQrShare
+import com.darkmessage.app.core.files.shareFileIntent
+import com.darkmessage.app.ui.qr.renderQr
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
+import com.darkmessage.app.ui.components.PrimaryButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,7 +78,8 @@ import com.darkmessage.app.ui.screens.settings.SettingsViewModel
  *   recents thumbnail);
  * - the QR code and the PIN are never on screen together, each with its own countdown;
  * - ON_PAUSE hides whatever is visible, a detected capture burns the code;
- * - there is no copy, share or save-image control anywhere on this screen.
+ * - explicit sharing exports only the QR image, never the separate PIN or passphrase.
+ *   An exported image is outside this screen's lifetime and cannot be remotely revoked.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -88,6 +99,8 @@ fun ShowQrScreen(
     val senderName = typedName ?: storedName
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var sharing by remember { mutableStateOf(false) }
     val activity = remember(context) { context.findQrActivity() }
 
     // ON_PAUSE also fires when the Activity is only being recreated for a configuration change
@@ -149,6 +162,29 @@ fun ShowQrScreen(
                 is ShowQrPhase.Code -> CodeContent(
                     phase = phase,
                     onShowPin = { viewModel.showPin() },
+                    sharing = sharing,
+                    onShare = {
+                        if (!sharing) {
+                            sharing = true
+                            scope.launch {
+                                try {
+                                    val file = withContext(Dispatchers.IO) {
+                                        val bitmap = renderQr(phase.text, 1024).asAndroidBitmap()
+                                        try { writeQrShare(context, bitmap) } finally { bitmap.recycle() }
+                                    }
+                                    context.startActivity(Intent.createChooser(
+                                        shareFileIntent(context, file, "image/png"),
+                                        context.getString(R.string.qr_share_image)))
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, R.string.qr_share_failed, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    sharing = false
+                                }
+                            }
+                        }
+                    },
                     onNewCode = startNewCode,
                     onDone = onDone
                 )
@@ -242,7 +278,7 @@ private fun IntroContent(
     if (isPreparing) {
         CircularProgressIndicator(modifier = Modifier.size(40.dp))
     } else {
-        Button(onClick = onShowCode, modifier = Modifier.fillMaxWidth()) {
+        PrimaryButton(onClick = onShowCode, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.qr_show_button))
         }
     }
@@ -252,6 +288,8 @@ private fun IntroContent(
 private fun CodeContent(
     phase: ShowQrPhase.Code,
     onShowPin: () -> Unit,
+    sharing: Boolean,
+    onShare: () -> Unit,
     onNewCode: () -> Unit,
     onDone: () -> Unit
 ) {
@@ -291,7 +329,15 @@ private fun CodeContent(
 
     Spacer(modifier = Modifier.height(20.dp))
 
-    Button(onClick = onShowPin, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = onShare, enabled = !sharing, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.qr_share_image))
+    }
+    Text(stringResource(R.string.qr_share_image_hint),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center)
+    Spacer(modifier = Modifier.height(12.dp))
+    PrimaryButton(onClick = onShowPin, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.qr_show_pin))
     }
     Spacer(modifier = Modifier.height(8.dp))
@@ -348,7 +394,7 @@ private fun PinContent(
 
     Spacer(modifier = Modifier.height(20.dp))
 
-    Button(onClick = onBackToCode, modifier = Modifier.fillMaxWidth()) {
+    PrimaryButton(onClick = onBackToCode, modifier = Modifier.fillMaxWidth()) {
         Text(stringResource(R.string.qr_show_code_back))
     }
     Spacer(modifier = Modifier.height(8.dp))
@@ -386,7 +432,7 @@ private fun HiddenContent(
     Spacer(modifier = Modifier.height(20.dp))
 
     if (phase.canShowAgain) {
-        Button(onClick = onShowAgain, modifier = Modifier.fillMaxWidth()) {
+        PrimaryButton(onClick = onShowAgain, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.qr_show_again))
         }
         Spacer(modifier = Modifier.height(8.dp))

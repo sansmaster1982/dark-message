@@ -66,8 +66,9 @@ android {
 
     buildTypes {
         debug {
-            // Signed with the release key so a local debug APK installs over the store build.
-            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
+            // Preview installs alongside the store app, with a separate sandbox and debug key.
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
         }
         release {
             isMinifyEnabled = true
@@ -134,6 +135,7 @@ dependencies {
     implementation(libs.datastore.preferences)
 
     // Security
+    implementation(libs.biometric)
     implementation(libs.tink.android)
 
     // Lifecycle

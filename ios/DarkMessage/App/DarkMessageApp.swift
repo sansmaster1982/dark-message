@@ -5,6 +5,7 @@ struct DarkMessageApp: App {
 
     @StateObject private var chatStore = ChatStore()
     @StateObject private var settings = SettingsStore()
+    @StateObject private var appLock = AppLockStore()
 
     init() {
         // Register first-launch defaults BEFORE anything reads UserDefaults.
@@ -39,14 +40,13 @@ struct DarkMessageApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppAccessView()
                 .environmentObject(chatStore)
                 .environmentObject(settings)
+                .environmentObject(appLock)
                 .preferredColorScheme(settings.colorScheme)
-                // Rebuild the whole view tree when the language changes so every
-                // L() string is re-evaluated, including tabs that do not observe
-                // SettingsStore (Chats / Encrypt / Decrypt) and cached nav titles.
-                .id(settings.language)
+                // AppAccessView rebuilds localized content while preserving the
+                // authentication gate and incoming routes across language changes.
         }
     }
 }

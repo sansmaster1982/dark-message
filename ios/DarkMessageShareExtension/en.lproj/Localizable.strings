@@ -1,0 +1,14 @@
+"share_title" = "Bring files into Dark Message";
+"share_hint" = "Files stay on this device. Open Dark Message afterwards to choose a chat and encrypt them. Nothing is sent automatically.";
+"share_count" = "Files selected: %d";
+"share_import" = "Add files";
+"share_cancel" = "Cancel";
+"share_done" = "Done";
+"share_importing" = "Copying files…";
+"share_saved" = "Files are ready";
+"share_next_step" = "Open Dark Message. Unlock the app if requested, then choose a file and a chat. Pending imports are removed after 24 hours.";
+"share_too_large" = "A shared file must be 64 MB or smaller. Files selected for encryption in Dark Message must be 32 MB or smaller.";
+"share_too_many" = "Choose up to 8 files at a time.";
+"share_inbox_full" = "The incoming queue is full (8 files or 64 MB). Open Dark Message and process or remove pending files.";
+"share_unavailable" = "Receiving shared files is unavailable in this build. You can still choose a file inside Dark Message.";
+"share_failed" = "Could not import this selection. Check that the files are downloaded to the device, then try again. This batch was not kept.";

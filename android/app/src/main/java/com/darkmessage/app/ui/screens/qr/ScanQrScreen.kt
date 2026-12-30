@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import com.darkmessage.app.security.LocalAppLocked
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -274,7 +275,7 @@ fun ScanQrScreen(
                         CenteredMessage(stringResource(R.string.qr_no_camera))
                     } else if (!permissionGranted) {
                         CenteredMessage(stringResource(R.string.qr_camera_denied_title))
-                    } else {
+                    } else if (!LocalAppLocked.current) {
                         ScanningContent(
                             torchOn = uiState.torchOn,
                             restartKey = uiState.scanAttempt,
@@ -621,7 +622,7 @@ private fun ConfirmContent(
     }
 
     if (showUpdateDialog && step.conflictChat != null) {
-        AlertDialog(
+        if (!LocalAppLocked.current) AlertDialog(
             onDismissRequest = { showUpdateDialog = false },
             title = { Text(stringResource(R.string.qr_confirm_update_title)) },
             text = {
@@ -659,7 +660,7 @@ private fun CameraUnavailableDialog(
     onPickPhoto: () -> Unit,
     onCancel: () -> Unit
 ) {
-    AlertDialog(
+    if (!LocalAppLocked.current) AlertDialog(
         onDismissRequest = onCancel,
         title = {
             Text(

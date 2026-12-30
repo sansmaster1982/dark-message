@@ -34,7 +34,7 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
+import com.darkmessage.app.ui.components.PrimaryButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,7 +92,7 @@ fun DecryptScreen(
             is Incoming.Text -> viewModel.receiveText(incoming.text)
             // A chat-key QR link is handled by the scan_qr route, not here. Leave it pending
             // (do NOT consume it) and never feed it into the decrypt input.
-            is Incoming.ChatQr -> return@LaunchedEffect
+            is Incoming.ChatQr, is Incoming.SharedFiles -> return@LaunchedEffect
             null -> return@LaunchedEffect
         }
         onIncomingConsumed()
@@ -254,7 +254,7 @@ fun DecryptScreen(
             }
 
             // Decrypt button
-            Button(
+            PrimaryButton(
                 onClick = { viewModel.decrypt() },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !uiState.isDecrypting && uiState.selectedChat != null
@@ -262,6 +262,7 @@ fun DecryptScreen(
                 if (uiState.isDecrypting) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
+                        color = MaterialTheme.colorScheme.onSurface,
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.size(8.dp))

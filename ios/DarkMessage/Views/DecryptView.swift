@@ -7,6 +7,10 @@ enum DecryptInputMode {
 struct DecryptView: View {
 
     @EnvironmentObject var chatStore: ChatStore
+    @EnvironmentObject private var incomingFiles: IncomingFilesStore
+    @EnvironmentObject private var appLock: AppLockStore
+    @State private var activeOperationID = UUID()
+    @State private var ownedImportURL: URL?
     @Binding var pendingFileURL: URL?
     @FocusState private var isTextFocused: Bool
 
@@ -35,11 +39,12 @@ struct DecryptView: View {
     private let cryptoEngine = CryptoEngine()
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     // Chat selector
                     ChatSelector(chats: chatStore.chats, selectedChat: $selectedChat)
+                        .disabled(isDecrypting)
 
                     // Input mode picker
                     Picker("", selection: $inputMode) {
@@ -49,7 +54,7 @@ struct DecryptView: View {
                     .pickerStyle(.segmented)
 
                     // Input area
-                    inputArea
+                    inputArea.disabled(isDecrypting)
 
                     // Decrypt button
                     if !isDecrypting {
@@ -142,6 +147,12 @@ struct DecryptView: View {
                     pendingFileURL = nil
                 }
             }
+            .onDisappear {
+                if appLock.isEnabled && !appLock.isUnlocked {
+                    activeOperationID = UUID()
+                    isDecrypting = false
+                }
+            }
             .onAppear {
                 if let url = pendingFileURL {
                     handleIncomingFile(url)
@@ -151,7 +162,7 @@ struct DecryptView: View {
         }
         // The ONE presentation this screen has, driven by `.sheet(item:)` so the
         // payload is handed into the content closure at presentation time (fixes the
-        // empty first-tap share sheet). Attached to the NavigationView, not the
+        // empty first-tap share sheet). Attached to the NavigationStack, not the
         // ScrollView, so it lives on a different node than the file picker above.
         .sheet(item: $activeSheet) { sheet in
             switch sheet {
@@ -379,27 +390,33 @@ struct DecryptView: View {
         clearDecryptedResults()
         isDecrypting = true
 
+        let operationID = UUID()
+        activeOperationID = operationID
+        let operationImportURL = ownedImportURL
+        let operationMode = inputMode
+        let operationText = encryptedText
+        let operationFileURL = selectedFileURL
         Task {
             do {
                 let payload: Data
 
-                switch inputMode {
+                switch operationMode {
                 case .pasteText:
-                    guard !encryptedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    guard !operationText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                         throw CryptoError.decryptionFailed(L("decrypt_error_empty_text"))
                     }
                     // A paste that is not base64 gets the base64 message, the way
                     // Android does; "invalid data format" is for a payload that decoded
                     // but does not parse. That string shipped translated in both
                     // languages and was referenced nowhere until now.
-                    guard let cleaned = PayloadCodec.normalizedBase64(encryptedText),
+                    guard let cleaned = PayloadCodec.normalizedBase64(operationText),
                           let decoded = Data(base64Encoded: cleaned) else {
                         throw CryptoError.decryptionFailed(L("decrypt_error_bad_base64"))
                     }
                     payload = decoded
 
                 case .importFile:
-                    guard let url = selectedFileURL else {
+                    guard let url = operationFileURL else {
                         throw CryptoError.decryptionFailed(L("decrypt_error_no_file"))
                     }
                     payload = try Data(contentsOf: url)
@@ -408,6 +425,7 @@ struct DecryptView: View {
                 let result = try await cryptoEngine.decrypt(payload: payload, passphrase: passphrase)
 
                 await MainActor.run {
+                    guard activeOperationID == operationID else { return }
                     chatStore.updateLastActivity(chatId: chat.id)
 
                     switch result.contentType {
@@ -458,15 +476,22 @@ struct DecryptView: View {
                         }
                     }
 
+                    if errorMessage == nil {
+                        incomingFiles.complete(operationImportURL)
+                        SharedImportInbox.discardSelected(operationImportURL)
+                        ownedImportURL = nil
+                    }
                     isDecrypting = false
                 }
             } catch let error as CryptoError {
                 await MainActor.run {
+                    guard activeOperationID == operationID else { return }
                     errorMessage = error.localizedDescription
                     isDecrypting = false
                 }
             } catch {
                 await MainActor.run {
+                    guard activeOperationID == operationID else { return }
                     errorMessage = String(format: L("decrypt_error"), error.localizedDescription)
                     isDecrypting = false
                 }
@@ -475,6 +500,11 @@ struct DecryptView: View {
     }
 
     private func clearResult() {
+        activeOperationID = UUID()
+        isDecrypting = false
+        incomingFiles.returnSelection(ownedImportURL)
+        SharedImportInbox.discardSelected(ownedImportURL)
+        ownedImportURL = nil
         encryptedText = ""
         selectedFileURL = nil
         selectedFileName = nil
@@ -491,6 +521,10 @@ struct DecryptView: View {
     }
 
     private func handleIncomingFile(_ url: URL) {
+        activeOperationID = UUID()
+        isDecrypting = false
+        incomingFiles.returnSelection(ownedImportURL)
+        ownedImportURL = url
         inputMode = .importFile
         errorMessage = nil
         infoMessage = nil

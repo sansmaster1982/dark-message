@@ -3,11 +3,12 @@ import SwiftUI
 struct SettingsView: View {
 
     @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject private var appLock: AppLockStore
     @State private var showInstructions = false
 
     var body: some View {
-        NavigationView {
-            List {
+        NavigationStack {
+            Form {
                 // Theme
                 Section(header: Text(L("settings_theme"))) {
                     Picker(L("settings_theme"), selection: $settings.themeMode) {
@@ -26,6 +27,27 @@ struct SettingsView: View {
                         }
                     }
                     .pickerStyle(.segmented)
+                }
+
+                Section {
+                    Toggle(isOn: Binding(
+                        get: { appLock.isEnabled },
+                        set: { enabled in Task { await appLock.setEnabled(enabled) } }
+                    )) {
+                        Label(L("app_lock_setting"), systemImage: "lock.shield")
+                    }
+                    .disabled(appLock.isAuthenticating)
+                    .accessibilityIdentifier("app_lock_setting")
+                    if appLock.isEnabled {
+                        Button(L("app_lock_now")) { appLock.lock() }
+                    }
+                    if let error = appLock.errorMessage {
+                        Text(error).font(.callout).foregroundStyle(AppTheme.error)
+                    }
+                } header: {
+                    Text(L("app_lock_section"))
+                } footer: {
+                    Text(L("app_lock_setting_hint"))
                 }
 
                 // How to use
@@ -65,6 +87,8 @@ struct SettingsView: View {
                     .padding(.vertical, 4)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
             .navigationTitle(L("settings_title"))
             .sheet(isPresented: $showInstructions) {
                 InstructionsView()
@@ -106,7 +130,7 @@ struct InstructionsView: View {
     ]
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             List {
                 ForEach(sections, id: \.titleKey) { section in
                     Section(header: Text(L(section.titleKey))) {

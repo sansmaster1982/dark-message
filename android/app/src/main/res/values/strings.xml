@@ -200,7 +200,7 @@
     <string name="qr_share_title">Share chat via QR</string>
     <string name="qr_sender_name">Your name (shown to contact)</string>
     <string name="qr_sender_name_hint">Optional. Your contact can change it.</string>
-    <string name="qr_show_warning">The QR code contains the encrypted passphrase of this chat; the PIN unlocks it. Show the code and tell the PIN only to your contact, in person. Never send the QR code as a picture.</string>
+    <string name="qr_show_warning">The QR image contains the encrypted passphrase; the PIN unlocks it. Share the QR only with your contact and give the PIN through a separate channel.</string>
     <string name="qr_show_button">Show code</string>
     <string name="qr_show_again">Show again</string>
     <string name="qr_new_code">New code</string>
@@ -251,4 +251,22 @@
     <string name="qr_a11y_qr_image">QR code with the encrypted chat key</string>
     <string name="qr_howto_step">Or pass the passphrase in person by QR code: open the chat\'s menu → \"Show QR code\". Your contact taps the scan icon in Chats, scans the code and enters the PIN you tell them.</string>
     <string name="chats_fingerprint">Key %1$s</string>
+
+    <!-- Device access, explicit sharing, and incoming files -->
+    <string name="app_lock_section">Access</string>
+    <string name="app_lock_setting">Lock Dark Message</string>
+    <string name="app_lock_hint">Use the fingerprint, face, or screen-lock PIN already set on this device. Locks when you leave the app. Chat passphrases stay unchanged.</string>
+    <string name="app_lock_locked">Unlock to view your chats and shared files.</string>
+    <string name="app_lock_unlock">Unlock</string>
+    <string name="app_lock_unavailable">Set up a screen lock or biometrics in Android Settings, then try again.</string>
+    <string name="app_lock_auth_title">Unlock Dark Message</string>
+    <string name="app_lock_auth_subtitle">Confirm using your device biometric or screen lock</string>
+    <string name="shared_files_title">Shared files: %1$d</string>
+    <string name="shared_files_hint">Choose a file and a chat, then encrypt. Files are processed separately, up to 32 MiB each.</string>
+    <string name="shared_open_encrypted">Open this file for decryption</string>
+    <string name="shared_too_many">Share up to %1$d files at a time.</string>
+    <string name="shared_too_large">This file exceeds 32 MiB. Choose a smaller file; the original was not changed.</string>
+    <string name="qr_share_image">Share QR image</string>
+    <string name="qr_share_image_hint">The image contains only the encrypted QR. Give the PIN through a separate channel. A sent image does not expire when this screen closes.</string>
+    <string name="qr_share_failed">Could not share the QR image. Try again.</string>
 </resources>

@@ -242,3 +242,28 @@
 "qr_updated" = "Passphrase of chat \"%@\" updated";
 "qr_a11y_qr_image" = "QR code with the encrypted chat key";
 "qr_howto_step" = "Or pass the passphrase in person by QR code: open the chat's menu → \"Show QR code\". Your contact taps the scan icon in Chats, scans the code and enters the PIN you tell them.";
+
+// App access and system sharing
+"app_lock_section" = "App access";
+"app_lock_setting" = "Lock Dark Message";
+"app_lock_setting_hint" = "Use Face ID, Touch ID or your device passcode. The app locks when it goes to the background. This does not change chat keys.";
+"app_lock_now" = "Lock now";
+"app_lock_screen_hint" = "Unlock with Face ID, Touch ID or your device passcode to access chats and received files.";
+"app_lock_unlock" = "Unlock";
+"app_lock_reason" = "Unlock Dark Message";
+"app_lock_settings_reason" = "Confirm the change to Dark Message app lock";
+"app_lock_unavailable" = "Set a device passcode in iPhone or iPad Settings first. Biometric authentication is optional.";
+"app_lock_failed" = "Could not confirm access. Try again using your device passcode.";
+"incoming_title" = "Incoming files";
+"incoming_banner" = "Incoming files: %d";
+"incoming_hint" = "Choose a file and an action, then select a chat. Files remain on this device until you choose to share a result. Unprocessed files are removed after 24 hours.";
+"incoming_encrypt" = "Encrypt this file";
+"incoming_decrypt" = "Decrypt this file";
+"incoming_remove" = "Remove from incoming";
+"incoming_empty" = "No incoming files";
+"incoming_import_failed" = "Could not read the file. Check that it is downloaded and try again. Up to 8 files and 64 MB can be queued.";
+"incoming_plaintext_too_large" = "A file selected for encryption must be 32 MB or smaller. Larger encrypted envelopes can still be decrypted.";
+"qr_share_image_title" = "Share the QR image?";
+"qr_share_image" = "Share QR image";
+"qr_share_image_warning" = "Send the PIN separately. It is not included in this image. A saved image is not deleted when the on-screen timer runs out.";
+"qr_share_failed" = "Could not create the QR image. Try again.";
